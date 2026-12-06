@@ -1,4 +1,5 @@
 """Chatbot financeiro local. Execute com python main.py."""
+import argparse
 import csv
 import os
 import re
@@ -199,12 +200,14 @@ def registrar(db, frase, tipo, modelo):
     cents = valor(descricao)
     categoria = "Renda"
     if tipo == "Despesa":
-        sugestao = prever(modelo, descricao) if modelo else None
+        sugestao, motivo, _ = caminho(modelo, descricao) if modelo else (None, "treino insuficiente", [])
         categoria = None
         if sugestao:
             print(f"Sugestão do ID3: {sugestao}")
             if normalizar(input("Aceitar categoria? [s/n]> ").strip()) in {"s", "sim"}:
                 categoria = sugestao
+        else:
+            print(f"ID3 sem sugestão: {motivo}. Escolha a categoria da despesa.")
         if not categoria:
             categoria = escolher()
         if not categoria:
@@ -228,17 +231,17 @@ def registrar(db, frase, tipo, modelo):
         alerta(db, mes, totais(db, mes)["Despesa"])
 
 
-AJUDA = """Base da equipe: treino | teste | importar treino ARQ.csv | importar teste ARQ.csv | base | treinar | árvore | avaliar | explicar FRASE
+AJUDA = """Exemplos rotulados: treino | teste | importar treino ARQ.csv | importar teste ARQ.csv | base | treinar | árvore | avaliar | explicar FRASE
 Finanças: gastei 32,50 no almoço | recebi 500 de bolsa | resumo
 Histórico: gastei 35 no almoço em 12/11/2026 | semanas 12/11/2026
 Consulta: total transporte 2026-11
 Outros comandos: limite 800 | exportar | desfazer | sair"""
 
 
-def iniciar(db):
+def iniciar(db, usar_api=True):
     modelo = modelo_atual(db)
-    chave = os.getenv("OPENAI_API_KEY")
-    print("Interpretação pela API OpenAI ativa." if chave else "Modo local. Use os comandos abaixo.")
+    chave = os.getenv("OPENAI_API_KEY") if usar_api else None
+    print("Chave da OpenAI configurada para pedidos em linguagem natural." if chave else "Modo local. Use os comandos abaixo.")
     print(AJUDA)
     while True:
         frase = input("\nVocê> ").strip()
@@ -322,9 +325,22 @@ def iniciar(db):
 
 
 if __name__ == "__main__":
-    conexao = abrir()
+    parser = argparse.ArgumentParser(description="Chatbot financeiro com ID3 e K-Means.")
+    parser.add_argument("--demo", action="store_true", help="Ensaio local com dados fictícios e alterações temporárias.")
+    args = parser.parse_args()
+    if args.demo:
+        conexao = sqlite3.connect(":memory:")
+        arquivo = Path(__file__).parent / "dados" / "demonstracao" / "ensaio.db"
+        origem = sqlite3.connect(arquivo.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            origem.backup(conexao)
+        finally:
+            origem.close()
+        print("DEMONSTRAÇÃO LOCAL | dados sintéticos | os lançamentos desta sessão são temporários.")
+    else:
+        conexao = abrir()
     try:
-        iniciar(conexao)
+        iniciar(conexao, usar_api=not args.demo)
     except (EOFError, KeyboardInterrupt):
         print("\nAté mais!")
     finally:
