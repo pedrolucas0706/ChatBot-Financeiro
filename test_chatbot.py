@@ -8,11 +8,19 @@ from contextlib import closing, redirect_stdout
 from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 import main
+import configuracao
 from algoritmos import agrupar, caminho, entropia, perfis_semanais, prever, treinar
 from financas import abrir, exemplos
 from roteador import interpretar_api, local
+
+def resposta_gemini(dados):
+    texto = json.dumps(dados)
+    partes = [{"thought": True, "text": "Análise do pedido."}, {"text": texto}]
+    candidato = {"content": {"parts": partes}, "finishReason": "STOP"}
+    return io.BytesIO(json.dumps({"candidates": [candidato]}).encode())
 
 
 class TesteChatbot(unittest.TestCase):
@@ -22,12 +30,30 @@ class TesteChatbot(unittest.TestCase):
 
     def rodar_db(self, db, entradas, chave=""):
         saida = io.StringIO()
-        with patch.dict("os.environ", {"OPENAI_API_KEY": chave}), patch("builtins.input", side_effect=entradas), redirect_stdout(saida):
+        with patch.dict("os.environ", {"GEMINI_API_KEY": chave}), patch("builtins.input", side_effect=entradas), redirect_stdout(saida):
             main.iniciar(db)
         return saida.getvalue()
 
     def rodar(self, entradas, chave=""):
         return self.rodar_db(self.db, entradas, chave)
+
+    def test_chave_e_modelo_persistem_fora_do_terminal(self):
+        with tempfile.TemporaryDirectory() as pasta, patch.dict("os.environ", {}, clear=True):
+            arquivo = Path(pasta) / ".env"
+            with patch.object(configuracao, "ARQUIVO_GEMINI", arquivo):
+                self.assertEqual(configuracao.chave_gemini(), "")
+                self.assertEqual(configuracao.modelo_gemini(), "gemini-3.5-flash-lite")
+                arquivo.write_text("GEMINI_MODEL=gemini-modelo-do-arquivo\n", encoding="utf-8")
+                configuracao.salvar_chave_gemini("chave-de-teste")
+                saida = io.StringIO()
+                with patch("builtins.input", side_effect=["sair"]), redirect_stdout(saida):
+                    main.iniciar(self.db)
+                self.assertIn("Chave do Gemini configurada", saida.getvalue())
+                self.assertEqual(configuracao.chave_gemini(), "chave-de-teste")
+                self.assertEqual(configuracao.modelo_gemini(), "gemini-modelo-do-arquivo")
+                with patch.dict("os.environ", {"GEMINI_API_KEY": "outra-chave", "GEMINI_MODEL": "gemini-outro"}):
+                    self.assertEqual(configuracao.chave_gemini(), "outra-chave")
+                    self.assertEqual(configuracao.modelo_gemini(), "gemini-outro")
 
     def test_ganho_de_informacao(self):
         dados = [("cafe quente", "A"), ("cafe gelado", "A"),
@@ -109,22 +135,77 @@ class TesteChatbot(unittest.TestCase):
         self.assertIn("R$ 25,00", saida)
 
     def test_api_traduz_e_lancamento_vem_da_frase(self):
-        resposta = {"choices": [{"message": {"content": json.dumps({"acao": "despesa", "periodo": "", "categoria": ""})}}]}
-        with patch("roteador.urlopen", return_value=io.BytesIO(json.dumps(resposta).encode())) as enviar:
+        resposta = resposta_gemini({"acao": "despesa", "periodo": "", "categoria": ""})
+        with patch.dict("os.environ", {"GEMINI_MODEL": "gemini-3.1-flash-lite"}), patch("roteador.urlopen", return_value=resposta) as enviar:
             self.rodar(["Na padaria deixei 25 reais em 10/11/2026", "1", "s", "sair"], "teste")
         linha = self.db.execute("SELECT data,descricao,categoria,centavos FROM movimentos").fetchone()
         self.assertEqual(linha, (linha[0], "Na padaria deixei 25 reais em 10/11/2026", "Alimentação", 2500))
         self.assertTrue(linha[0].startswith("2026-11-10"))
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM exemplos").fetchone()[0], 0)
-        req = json.loads(enviar.call_args.args[0].data)
-        self.assertEqual(req["messages"][-1]["content"], linha[1])
+        requisicao = enviar.call_args.args[0]
+        self.assertEqual(requisicao.full_url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent")
+        self.assertEqual(requisicao.get_header("X-goog-api-key"), "teste")
+        req = json.loads(requisicao.data)
+        self.assertEqual(req["contents"][0]["parts"][0]["text"], linha[1])
+        self.assertEqual(req["generationConfig"]["responseMimeType"], "application/json")
 
     def test_resposta_invalida_e_cancelamento(self):
-        resposta = {"choices": [{"message": {"content": '{"acao":"despesa","periodo":"","categoria":"","valor":999}'}}]}
-        with patch("roteador.urlopen", return_value=io.BytesIO(json.dumps(resposta).encode())):
+        resposta = resposta_gemini({"acao": "despesa", "periodo": "", "categoria": "", "valor": 999})
+        with patch("roteador.urlopen", return_value=resposta):
             saida = self.rodar(["gastei 10 no lanche", "1", "n", "sair"], "teste")
         self.assertIn("interpretação local", saida)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM movimentos").fetchone()[0], 0)
+
+    def test_frase_da_bolsa_com_gemini_e_em_modo_local(self):
+        frase = "fui a loja da chanel e gastei 300 reais com bolsa"
+        intencao = {"acao": "despesa", "periodo": "", "categoria": ""}
+        for chave, resposta, erro in (
+            ("", None, None),
+            ("teste", resposta_gemini(intencao), None),
+            ("teste", resposta_gemini({**intencao, "acao": "desconhecido"}), None),
+            ("teste", io.BytesIO(b'{"candidates": []}'), None),
+            ("teste", None, HTTPError("", 429, "Limite", None, None)),
+        ):
+            with self.subTest(chave=chave, resposta=resposta, erro=erro), closing(abrir(":memory:")) as db:
+                with patch("roteador.urlopen", return_value=resposta, side_effect=erro):
+                    self.rodar_db(db, [frase, "1", "s", "sair"], chave)
+                linha = db.execute("SELECT descricao,centavos FROM movimentos").fetchone()
+                self.assertEqual(linha, (frase, 30000))
+
+    def test_contexto_local_distingue_compra_de_pergunta_e_negacao(self):
+        self.assertEqual(local("passei no centro e recebi 300 reais")[0], "receita")
+        self.assertEqual(local("quanto gastei com bolsa?")[0], "total")
+        self.assertEqual(local("fui na loja e gastei 300 reais?")[0], "desconhecido")
+        self.assertEqual(local("fui na loja e não gastei 300 reais")[0], "desconhecido")
+
+    def test_cartao_de_terceiro_com_gemini_e_com_falha_temporaria(self):
+        frase = "Meu irmão passou o meu cartão no supermercado e gastou 100 reais"
+        intencao = {"acao": "despesa", "periodo": "2026-12-08", "categoria": "Alimentação"}
+        falha = HTTPError("", 503, "Indisponível", None, None)
+        for resposta, erro in ((resposta_gemini(intencao), None), (None, falha)):
+            with self.subTest(erro=erro), closing(abrir(":memory:")) as db:
+                with patch("roteador.urlopen", return_value=resposta, side_effect=erro):
+                    saida = self.rodar_db(db, [frase, "1", "s", "sair"], "teste")
+                self.assertEqual(db.execute("SELECT descricao,centavos FROM movimentos").fetchone(),
+                                 (frase, 10000))
+                self.assertEqual("interpretação local" in saida, erro is not None)
+        self.assertEqual(local("Meu irmão passou o cartão dele e gastou 100 reais")[0], "desconhecido")
+        self.assertEqual(local("Meu irmão passou o meu cartão e gastou 100 reais?")[0], "desconhecido")
+        self.assertEqual(local("Meu irmão usou meu cartão e não gastou 100 reais")[0], "desconhecido")
+
+    def test_diagnostico_da_resposta_do_gemini(self):
+        frase = "gastei 100 no supermercado"
+        for dados, mensagem in (
+            ({"candidates": []}, "sem candidatos"),
+            ({"candidates": [], "promptFeedback": {"blockReason": "SAFETY"}}, "bloqueou"),
+            ({"candidates": [{"finishReason": "MAX_TOKENS"}]}, "MAX_TOKENS"),
+            ({"candidates": [{"content": {"parts": []}}]}, "resposta vazia"),
+            ({"candidates": [{"content": {"parts": [{"text": "inválido"}]}}]}, "JSON válido"),
+        ):
+            resposta = io.BytesIO(json.dumps(dados).encode())
+            with self.subTest(dados=dados), patch("roteador.urlopen", return_value=resposta):
+                with self.assertRaisesRegex(ValueError, mensagem):
+                    interpretar_api(frase, "teste")
 
     def test_consulta_remota_e_falha_de_rede(self):
         with patch("main.interpretar_api", side_effect=[("total", "2026-11", "Transporte"),
@@ -174,8 +255,7 @@ class TesteChatbot(unittest.TestCase):
         dia = (date.today() - timedelta(days=1)).isoformat()
         for filtro in ("gasolina", "querosene"):
             dados = {"acao": "total", "periodo": dia, "categoria": filtro}
-            envelope = {"choices": [{"message": {"content": json.dumps(dados)}}]}
-            resposta = io.BytesIO(json.dumps(envelope).encode())
+            resposta = resposta_gemini(dados)
             with self.subTest(filtro=filtro), patch("roteador.urlopen", return_value=resposta):
                 if filtro == "gasolina":
                     self.assertEqual(interpretar_api(frase, "teste"), ("total", dia, filtro))

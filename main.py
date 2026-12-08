@@ -2,12 +2,13 @@
 import argparse
 import csv
 from contextlib import closing
-import os
+from getpass import getpass
 import sqlite3
 from datetime import date, datetime
 from pathlib import Path
 
 from algoritmos import avaliar, comparar, explicar, mostrar, normalizar
+from configuracao import chave_gemini, salvar_chave_gemini
 from financas import (abrir, cadastrar, contagens, definir_limite, desfazer, exemplos,
                       importar, modelo_atual, reais, registrar, resumo, somar_despesas, valor)
 from roteador import CATEGORIAS, PREFIXO_TOTAL, data_da_frase, interpretar_api, local
@@ -33,7 +34,9 @@ Outros comandos: limite 800 | exportar | desfazer | sair"""
 def interpretar(frase, chave):
     if chave and not PREFIXO_TOTAL.match(normalizar(frase)):
         try:
-            return interpretar_api(frase, chave)
+            interpretacao = interpretar_api(frase, chave)
+            if interpretacao[0] != "desconhecido":
+                return interpretacao
         except ValueError as erro:
             print(f"{erro} Usando interpretação local para este pedido.")
     return local(frase)
@@ -41,8 +44,12 @@ def interpretar(frase, chave):
 
 def iniciar(db, usar_api=True):
     modelo = modelo_atual(db)
-    chave = os.getenv("OPENAI_API_KEY") if usar_api else None
-    print("Chave da OpenAI configurada para pedidos em linguagem natural." if chave else "Modo local. Use os comandos abaixo.")
+    try:
+        chave = chave_gemini() if usar_api else None
+    except ValueError as erro:
+        print(erro)
+        chave = None
+    print("Chave do Gemini configurada para pedidos em linguagem natural." if chave else "Modo local. Use os comandos abaixo.")
     print(AJUDA)
     while True:
         frase = input("\nVocê> ").strip()
@@ -109,8 +116,19 @@ def iniciar(db, usar_api=True):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Chatbot financeiro com ID3 e K-Means.")
-    parser.add_argument("--demo", action="store_true", help="Ensaio local com dados fictícios e alterações temporárias.")
+    modos = parser.add_mutually_exclusive_group()
+    modos.add_argument("--demo", action="store_true", help="Ensaio local com dados fictícios e alterações temporárias.")
+    modos.add_argument("--configurar-gemini", action="store_true", help="Salva a chave do Gemini na pasta do projeto.")
     args = parser.parse_args()
+    if args.configurar_gemini:
+        try:
+            salvar_chave_gemini(getpass("Cole a chave do Gemini e pressione Enter: "))
+        except ValueError as erro:
+            parser.exit(1, f"{erro}\n")
+        except (EOFError, KeyboardInterrupt):
+            parser.exit(1, "\nConfiguração cancelada.\n")
+        print("Chave salva na pasta do projeto.")
+        parser.exit()
     if args.demo:
         # A cópia em memória permite repetir o ensaio com os mesmos dados iniciais.
         conexao = sqlite3.connect(":memory:")

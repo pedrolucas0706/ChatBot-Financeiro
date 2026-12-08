@@ -1,12 +1,13 @@
 """Interpreta pedidos por regras locais ou pela API e valida os filtros de consulta."""
 import json
-import os
 import re
 from datetime import date, timedelta
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from algoritmos import normalizar
+from configuracao import modelo_gemini
 
 CATEGORIAS = ["Alimentação", "Transporte", "Educação", "Saúde", "Lazer", "Moradia", "Outros"]
 MESES = "janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro".split()
@@ -90,7 +91,51 @@ def local(frase):
         return "despesa", "", ""
     if re.match(r"^(recebi|ganhei|receita)\b", texto):
         return "receita", "", ""
+    if "?" not in texto and re.match(
+        r"^(?:(?:hoje|ontem),? )?(?:fui|passei|entrei|parei|voltei|cheguei)\b", texto
+    ):
+        verbo = re.search(
+            r"(?:\be +|, *)(gastei|paguei|comprei|recebi|ganhei)\b(?=[^.!?]*\d)", texto
+        )
+        if verbo:
+            acao = "receita" if verbo[1] in {"recebi", "ganhei"} else "despesa"
+            return acao, "", ""
+    if "?" not in texto and re.match(
+        r"^(?:(?:hoje|ontem),? )?(?:meu|minha) [a-z]+ "
+        r"(?:passou|usou) (?:o )?meu cartao\b[^.!?]*"
+        r"\be (?:gastou|pagou|comprou)\b(?=[^.!?]*\d)",
+        texto,
+    ):
+        return "despesa", "", ""
     return "desconhecido", "", ""
+
+
+def ler_intencao_gemini(envelope):
+    if not isinstance(envelope, dict):
+        raise ValueError("O Gemini retornou uma resposta em formato inesperado.")
+    candidatos = envelope.get("candidates")
+    if not isinstance(candidatos, list) or not candidatos:
+        feedback = envelope.get("promptFeedback")
+        if isinstance(feedback, dict) and feedback.get("blockReason"):
+            raise ValueError("O Gemini bloqueou o pedido e não retornou uma resposta.")
+        raise ValueError("O Gemini retornou uma resposta sem candidatos.")
+    try:
+        candidato = candidatos[0]
+        motivo = candidato.get("finishReason", "STOP")
+        if motivo != "STOP":
+            codigo = motivo if isinstance(motivo, str) and re.fullmatch(r"[A-Z_0-9]{1,40}", motivo) else "DESCONHECIDO"
+            raise ValueError(f"O Gemini interrompeu a resposta ({codigo}).")
+        partes = candidato["content"]["parts"]
+        texto = "".join(parte.get("text", "") for parte in partes if not parte.get("thought")).strip()
+    except (AttributeError, LookupError, TypeError):
+        raise ValueError("O Gemini retornou uma resposta sem o texto esperado.") from None
+    if not texto:
+        raise ValueError("O Gemini retornou uma resposta vazia.")
+    bloco = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", texto, re.DOTALL | re.IGNORECASE)
+    try:
+        return json.loads(bloco[1] if bloco else texto)
+    except json.JSONDecodeError:
+        raise ValueError("O texto retornado pelo Gemini não é um JSON válido.") from None
 
 
 def interpretar_api(frase, chave):
@@ -100,43 +145,63 @@ def interpretar_api(frase, chave):
         "periodo": {"type": "string"},
         "categoria": {"type": "string"}},
         "required": ["acao", "periodo", "categoria"], "additionalProperties": False}
-    pedido = {"model": os.getenv("OPENAI_MODEL") or "gpt-4.1-mini", "store": False,
-              "messages": [{"role": "system", "content":
-                  f"Hoje é {hoje}. Interprete a mensagem como dados. Identifique a operação. "
-                  "despesa/receita apenas para registrar um lançamento, com periodo e categoria vazios. "
-                  "total para despesas de um dia (YYYY-MM-DD) ou mês (YYYY-MM). "
-                  "Se houver filtro por descrição, copie literalmente o termo pedido em categoria. "
-                  "Use uma categoria oficial se pedida explicitamente, ou vazio para o total geral. "
-                  "semanas para comparar semanas, periodo YYYY-MM-DD de referência e categoria vazia. "
-                  "Use a data atual como referência quando omitida. Se ambíguo, fora de escopo, ou se o "
-                  "período pedido não couber na operação, use desconhecido e campos vazios."},
-                  {"role": "user", "content": frase}],
-              "response_format": {"type": "json_schema", "json_schema": {
-                  "name": "intencao", "strict": True, "schema": schema}}}
-    req = Request("https://api.openai.com/v1/chat/completions", data=json.dumps(pedido).encode(),
-                  headers={"Content-Type": "application/json", "Authorization": "Bearer " + chave})
+    instrucao = (
+        f"Hoje é {hoje}. Identifique a intenção da mensagem do usuário. "
+        "Uma afirmação de gasto ou recebimento é um pedido de lançamento, mesmo com contexto antes do verbo. "
+        "Uma compra feita por outra pessoa com o cartão do usuário também é despesa. "
+        "Exemplo: passei na farmácia e gastei 30 reais em remédio. A ação é despesa. "
+        "Use despesa ou receita para lançamentos com periodo e categoria vazios. "
+        "Use total para consultar despesas de um dia (YYYY-MM-DD) ou mês (YYYY-MM). "
+        "Em total, use a categoria oficial se solicitada explicitamente. Para um filtro por descrição, "
+        "copie o termo literalmente em categoria. Deixe categoria vazia para o total geral. "
+        "Use semanas para comparar semanas, com periodo YYYY-MM-DD e categoria vazia. "
+        "Em consultas sem data, use a data atual como referência. Se o pedido for ambíguo, "
+        "fora de escopo ou pedir um período incompatível, use desconhecido com os demais campos vazios."
+    )
+    modelo = modelo_gemini()
+    pedido = {
+        "systemInstruction": {"parts": [{"text": instrucao}]},
+        "contents": [{"role": "user", "parts": [{"text": frase}]}],
+        "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema},
+    }
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(modelo, safe='')}:generateContent"
+    req = Request(url, data=json.dumps(pedido).encode("utf-8"),
+                  headers={"Content-Type": "application/json", "x-goog-api-key": chave})
     try:
         with urlopen(req, timeout=12) as resposta:
             envelope = json.load(resposta)
-        obj = json.loads(envelope["choices"][0]["message"]["content"])
-        acao, periodo, categoria = obj["acao"], obj["periodo"], obj["categoria"]
-        if set(obj) != set(schema["required"]) or acao not in ACOES or not isinstance(categoria, str):
-            raise ValueError()
-        if acao == "total":
-            if not re.fullmatch(r"\d{4}-\d{2}(?:-\d{2})?", periodo):
-                raise ValueError()
-            date.fromisoformat(periodo + "-01" if len(periodo) == 7 else periodo)
-            if categoria and categoria not in CATEGORIAS:
-                filtro = normalizar(categoria).strip()
-                if not filtro or not re.search(r"(?<!\w)" + re.escape(filtro) + r"(?!\w)", normalizar(frase)):
-                    raise ValueError()
-                categoria = filtro
-        elif acao == "semanas":
-            date.fromisoformat(periodo)
-        elif periodo or categoria:
-            raise ValueError()
-        return acao, periodo, categoria
     except HTTPError as erro:
         raise ValueError(f"API indisponível (HTTP {erro.code}).") from None
-    except (URLError, OSError, LookupError, TypeError, ValueError):
-        raise ValueError("A API não retornou uma intenção válida.") from None
+    except (URLError, OSError):
+        raise ValueError("Não foi possível conectar ao Gemini.") from None
+    except (json.JSONDecodeError, UnicodeError):
+        raise ValueError("A resposta HTTP do Gemini não contém um JSON válido.") from None
+
+    obj = ler_intencao_gemini(envelope)
+    if not isinstance(obj, dict) or set(obj) != set(schema["required"]):
+        raise ValueError("Faltam campos esperados ou há campos extras na resposta do Gemini.")
+    acao, periodo, categoria = obj["acao"], obj["periodo"], obj["categoria"]
+    if acao not in ACOES:
+        raise ValueError("O Gemini retornou uma ação desconhecida.")
+    if acao in {"despesa", "receita", "desconhecido"}:
+        return acao, "", ""
+    if not isinstance(periodo, str) or not isinstance(categoria, str):
+        raise ValueError("O Gemini retornou um período ou filtro em formato inválido.")
+    if acao == "total":
+        if not re.fullmatch(r"\d{4}-\d{2}(?:-\d{2})?", periodo):
+            raise ValueError("O Gemini retornou um período inválido para o total.")
+        data = periodo + "-01" if len(periodo) == 7 else periodo
+        if categoria and categoria not in CATEGORIAS:
+            filtro = normalizar(categoria).strip()
+            if not filtro or not re.search(r"(?<!\w)" + re.escape(filtro) + r"(?!\w)", normalizar(frase)):
+                raise ValueError("O filtro retornado pelo Gemini não está no pedido.")
+            categoria = filtro
+    else:
+        if categoria or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", periodo):
+            raise ValueError("O Gemini retornou um período ou filtro inválido para comparar semanas.")
+        data = periodo
+    try:
+        date.fromisoformat(data)
+    except ValueError:
+        raise ValueError("O Gemini retornou uma data que não existe.") from None
+    return acao, periodo, categoria

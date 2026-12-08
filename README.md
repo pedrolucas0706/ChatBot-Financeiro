@@ -39,9 +39,22 @@ A base contém **1.505 frases de treinamento**, com 215 exemplos em cada categor
 
 Os exemplos são sintéticos, gerados com auxílio de IA para o projeto. O campo `autor` identifica o integrante associado a cada bloco de frases. O cadastro de exemplos de treino é separado do registro de movimentações. Assim, confirmar uma compra atualiza o histórico financeiro, e cadastrar uma frase rotulada amplia a base de aprendizado.
 
-## Integração opcional com a OpenAI
+## Integração opcional com o Gemini
 
-O chatbot funciona localmente. Quando habilitada, a **API da OpenAI** ajuda a interpretar pedidos em linguagem natural e a identificar qual operação a pessoa deseja realizar. O ID3 e o K-Means executam suas análises no computador, e os valores dos lançamentos vêm das informações fornecidas pelo usuário.
+O chatbot funciona localmente. Quando habilitada, a **API do Gemini** ajuda a interpretar pedidos em linguagem natural e a identificar qual operação a pessoa deseja realizar. O ID3 e o K-Means executam suas análises no computador, e os valores dos lançamentos vêm das informações fornecidas pelo usuário.
+
+Com o Python 3 instalado, abra um terminal na pasta que contém `main.py`. No Windows, configure a chave e inicie o chatbot com os comandos abaixo.
+
+```powershell
+py -3 main.py --configurar-gemini
+py -3 main.py
+```
+
+No Linux, macOS ou WSL, use `python3 main.py --configurar-gemini` e `python3 main.py`. Cole sua chave do Google AI Studio quando solicitado. Você pode voltar a abrir o chatbot em outro terminal com o comando normal de execução. O programa procura o arquivo `.env` ao lado de `main.py`.
+
+Em outro computador, extraia o projeto e repita a configuração uma vez. A API precisa de uma chave válida e de conexão à internet. Mantenha o arquivo `.env` privado e compartilhe o projeto sem ele.
+
+O modelo padrão é `gemini-3.5-flash-lite`. Para escolher outro modelo disponível na sua conta, adicione uma linha `GEMINI_MODEL=nome-do-modelo` ao `.env`. Variáveis de ambiente definidas no terminal têm prioridade sobre os valores do arquivo. O modo `--demo` usa apenas a interpretação local.
 
 ## Experimente no terminal
 
