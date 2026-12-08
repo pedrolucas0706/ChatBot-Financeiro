@@ -1,17 +1,65 @@
-# Chatbot financeiro com ID3 e K-Means
+# Chatbot Financeiro com ID3 e K-Means
 
-Registrar um gasto no momento da compra e entender como os gastos mudam de uma semana para outra são duas tarefas de organização financeira. Neste projeto da disciplina de Inteligência Artificial, Pedro Lucas, Pedro Sérgio e Ariel exploram essas duas questões em um chatbot de terminal escrito em Python.
+> “Gastei 50 reais em gasolina.” Como um programa transforma essa frase em um registro financeiro? E como ele descobre quais semanas tiveram gastos parecidos?
 
-## Como o chatbot interpreta uma despesa
+Este projeto de Inteligência Artificial é um chatbot de terminal desenvolvido em **Python**. Ele permite registrar receitas e despesas, consultar os gastos do mês e comparar hábitos de consumo ao longo das semanas. As movimentações ficam armazenadas em um banco **SQLite** no computador.
 
-Quando alguém escreve “gastei 50 em gasolina”, por exemplo, o chatbot identifica o lançamento e o valor. A árvore de decisão ID3 analisa as palavras da descrição e sugere **Transporte**. Durante o treinamento, a árvore aprende quais palavras ajudam a distinguir as sete categorias de despesa. A pessoa pode aceitar a sugestão ou escolher outra categoria antes de salvar o lançamento. Se a árvore não encontrar evidência suficiente, o chatbot explica o motivo e pede a categoria.
+Duas perguntas orientam o projeto:
 
-## Como o chatbot compara semanas
+| Pergunta | Algoritmo | Resultado |
+|---|---|---|
+| A qual categoria pertence esta despesa? | **ID3** | Sugere uma categoria a partir das palavras da descrição. |
+| Quais semanas tiveram um perfil de gastos parecido? | **K-Means** | Agrupa semanas pela proporção gasta em cada categoria. |
 
-O K-Means agrupa semanas pela proporção dos gastos em cada categoria. Na demonstração, uma semana tem R$ 80 em alimentação e R$ 20 em transporte. Outra tem R$ 160 e R$ 40, respectivamente. O total dobrou, mas a distribuição de 80% e 20% aproxima as duas semanas no mesmo grupo. Uma terceira semana, com 80% dos gastos em transporte, forma um perfil diferente.
+## Da frase à categoria
 
-## Dados do projeto
+Ao digitar `gastei 50 em gasolina`, a pessoa informa tanto o valor quanto a descrição da despesa. O chatbot identifica os **R$ 50,00** e usa o **ID3** para sugerir **Transporte**. Antes de salvar, a pessoa pode aceitar a sugestão ou escolher outra categoria.
 
-A base inicial reúne 1.400 frases, com 200 exemplos por categoria. Outras 105 descrições complementam o treino e 42 frases ficam reservadas para avaliar as previsões. Os exemplos são sintéticos, gerados com auxílio de IA. O campo `autor` identifica o integrante associado a cada bloco de frases.
+O ID3 aprende com exemplos de despesas já categorizadas. Durante o treinamento, ele constrói uma **árvore de decisão** e escolhe, em cada etapa, a palavra cuja presença ou ausência melhor separa as categorias. Essa escolha usa o **ganho de informação**.
 
-O SQLite armazena localmente os exemplos rotulados e as movimentações confirmadas. A integração opcional com a OpenAI ajuda a interpretar pedidos em linguagem natural. A classificação das despesas e o agrupamento das semanas são executados no computador pelos algoritmos do projeto.
+É possível acompanhar a decisão pelo terminal. O comando `explicar gastei 50 em gasolina` mostra as palavras verificadas e a categoria alcançada. Quando a árvore encontra pouca evidência, o chatbot explica o motivo e pede que a pessoa escolha a categoria.
+
+## O que torna duas semanas parecidas?
+
+Considere as três semanas disponíveis na demonstração:
+
+| Semana | Alimentação | Transporte | Total |
+|---|---:|---:|---:|
+| 16/11/2026 | R$ 80 | R$ 20 | R$ 100 |
+| 23/11/2026 | R$ 160 | R$ 40 | R$ 200 |
+| 30/11/2026 | R$ 20 | R$ 80 | R$ 100 |
+
+O **K-Means** agrupa as semanas de **16 e 23 de novembro**. Embora o gasto total tenha dobrado, as duas têm o mesmo perfil: **80% em alimentação e 20% em transporte**. Na terceira semana, o transporte concentra 80% das despesas, formando outro perfil.
+
+Para fazer essa comparação, o programa calcula quanto cada categoria representa no total da semana. O K-Means usa esses percentuais para aproximar semanas com distribuições semelhantes.
+
+## Dados e treinamento
+
+A base contém **1.505 frases de treinamento**, com 215 exemplos em cada categoria: Alimentação, Transporte, Educação, Saúde, Lazer, Moradia e Outros. Outras **42 frases**, seis por categoria, foram reservadas para avaliar o ID3.
+
+Os exemplos são sintéticos, gerados com auxílio de IA para o projeto. O campo `autor` identifica o integrante associado a cada bloco de frases. O cadastro de exemplos de treino é separado do registro de movimentações. Assim, confirmar uma compra atualiza o histórico financeiro, e cadastrar uma frase rotulada amplia a base de aprendizado.
+
+## Integração opcional com a OpenAI
+
+O chatbot funciona localmente. Quando habilitada, a **API da OpenAI** ajuda a interpretar pedidos em linguagem natural e a identificar qual operação a pessoa deseja realizar. O ID3 e o K-Means executam suas análises no computador, e os valores dos lançamentos vêm das informações fornecidas pelo usuário.
+
+## Experimente no terminal
+
+Na pasta que contém `main.py`, inicie a demonstração pelo PowerShell:
+
+```powershell
+py -3 main.py --demo
+```
+
+No Linux ou WSL, use `python3 main.py --demo`. A demonstração funciona sem chave de API e reinicia com os mesmos dados a cada execução.
+
+| Digite no chatbot | O que você pode observar |
+|---|---|
+| `explicar gastei 50 em gasolina` | O caminho da árvore até a sugestão **Transporte**. |
+| `semanas 16/11/2026` | As semanas que o K-Means reuniu com a semana de referência. |
+| `avaliar` | Os acertos, erros e casos sem sugestão nas 42 frases de teste. |
+| `ajuda` | Os comandos disponíveis para explorar o chatbot. |
+
+## Equipe
+
+Pedro Lucas · Pedro Sérgio · Ariel
