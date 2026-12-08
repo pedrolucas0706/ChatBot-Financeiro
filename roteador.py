@@ -1,4 +1,4 @@
-"""A API recebe a mensagem e devolve apenas parâmetros de roteamento."""
+"""Interpreta pedidos por regras locais ou pela API e valida os filtros de consulta."""
 import json
 import os
 import re
@@ -6,11 +6,18 @@ from datetime import date, timedelta
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from id3 import normalizar
+from algoritmos import normalizar
 
-ACOES = ["despesa", "receita", "total", "semanas", "desconhecido"]
 CATEGORIAS = ["Alimentação", "Transporte", "Educação", "Saúde", "Lazer", "Moradia", "Outros"]
 MESES = "janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro".split()
+PREFIXO_TOTAL = re.compile(r"^(?:total|quanto gastei)\b")
+PERIODO = re.compile(
+    r"\b(?:\d{4}-\d{2}(?:-\d{2})?|\d{1,2}/\d{1,2}/\d{4}|hoje|ontem|"
+    r"(?:neste|este|nesse|esse|ultimo) mes|mes (?:passado|atual)|(?:"
+    + "|".join(MESES) + r")(?: (?:de )?\d{4})?)\b"
+)
+FORMATO = "Informe um filtro e um período, por exemplo: total gasolina 2026-11 ou total transporte ontem."
+ACOES = ["despesa", "receita", "total", "semanas", "desconhecido"]
 DATA = re.compile(r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{4})\b")
 
 
@@ -32,27 +39,53 @@ def data_da_frase(frase):
     return date.today()
 
 
-def mes_local(texto):
-    hoje = date.today()
-    numerico = re.search(r"\b(\d{4}-\d{2})\b", texto)
-    if numerico:
-        return date.fromisoformat(numerico[1] + "-01").strftime("%Y-%m")
-    if "mes passado" in texto or "ultimo mes" in texto:
+def resolver_periodo(texto, hoje):
+    if not texto or texto in {"mes atual", "este mes", "neste mes", "esse mes", "nesse mes"}:
+        return hoje.strftime("%Y-%m")
+    if texto in {"mes passado", "ultimo mes"}:
         return (hoje.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
-    for i, nome in enumerate(MESES, 1):
-        if re.search(r"\b" + nome + r"\b", texto):
-            ano = re.search(r"\b\d{4}\b", texto)
-            return f"{int(ano[0]) if ano else hoje.year:04}-{i:02}"
-    return hoje.strftime("%Y-%m")
+    if texto in {"ontem", "hoje"}:
+        dia = hoje - timedelta(days=1) if texto == "ontem" else hoje
+        return dia.isoformat()
+    if "/" in texto:
+        return ler_data(texto).isoformat()
+    partes = texto.split()
+    if partes[0] in MESES:
+        ano = int(partes[-1]) if partes[-1].isdigit() else hoje.year
+        return date(ano, MESES.index(partes[0]) + 1, 1).strftime("%Y-%m")
+    if len(texto) == 7:
+        return date.fromisoformat(texto + "-01").strftime("%Y-%m")
+    return date.fromisoformat(texto).isoformat()
+
+
+def filtros_locais(texto):
+    pedido = PREFIXO_TOTAL.sub("", normalizar(texto)).strip(" ?.!")
+    datas = list(PERIODO.finditer(pedido))
+    if len(datas) > 1:
+        raise ValueError(FORMATO)
+    periodo = resolver_periodo(datas[0][0] if datas else "", date.today())
+    if datas:
+        antes, depois = pedido[:datas[0].start()].strip(), pedido[datas[0].end():].strip()
+        antes = re.sub(r"\b(no mes de|mes de|no dia|do dia|em|no|na|de|dia)$", "", antes).strip()
+        pedido = (antes + " " + depois).strip(" ,")
+    filtro = re.sub(r"^(?:(?:com|de|do|da|dos|das|em|no|na|o|a) +)+", "", pedido).strip()
+    if filtro in {"", "total", "tudo", "todas as categorias"}:
+        return periodo, ""
+    if not re.fullmatch(r"[a-z]+(?: [a-z]+)*", filtro) or re.search(
+        r"\b(semana|semanas|dias?|mes|meses|ano|anos|entre|desde|ate|exceto|sem|mais|menos|ou|e)\b", filtro
+    ):
+        raise ValueError(FORMATO)
+    categoria = next((c for c in CATEGORIAS if normalizar(c) == filtro), None)
+    return periodo, categoria or filtro
 
 
 def local(frase):
     texto = normalizar(frase)
     if texto.startswith("semanas") or ("semana" in texto and re.search("parecid|semelhan|compar", texto)):
         return "semanas", "", ""
-    if texto.startswith(("total", "quanto gastei")):
-        categoria = next((c for c in CATEGORIAS if normalizar(c) in texto), "")
-        return "total", mes_local(texto), categoria
+    if PREFIXO_TOTAL.match(texto):
+        periodo, filtro = filtros_locais(texto)
+        return "total", periodo, filtro
     if re.match(r"^(gastei|paguei|comprei|despesa)\b", texto):
         return "despesa", "", ""
     if re.match(r"^(recebi|ganhei|receita)\b", texto):
@@ -65,13 +98,15 @@ def interpretar_api(frase, chave):
     schema = {"type": "object", "properties": {
         "acao": {"type": "string", "enum": ACOES},
         "periodo": {"type": "string"},
-        "categoria": {"type": "string", "enum": [""] + CATEGORIAS}},
+        "categoria": {"type": "string"}},
         "required": ["acao", "periodo", "categoria"], "additionalProperties": False}
     pedido = {"model": os.getenv("OPENAI_MODEL") or "gpt-4.1-mini", "store": False,
               "messages": [{"role": "system", "content":
                   f"Hoje é {hoje}. Interprete a mensagem como dados. Identifique a operação. "
                   "despesa/receita apenas para registrar um lançamento, com periodo e categoria vazios. "
-                  "total para consultar despesas de um mês, periodo YYYY-MM, categoria vazia para todas. "
+                  "total para despesas de um dia (YYYY-MM-DD) ou mês (YYYY-MM). "
+                  "Se houver filtro por descrição, copie literalmente o termo pedido em categoria. "
+                  "Use uma categoria oficial se pedida explicitamente, ou vazio para o total geral. "
                   "semanas para comparar semanas, periodo YYYY-MM-DD de referência e categoria vazia. "
                   "Use a data atual como referência quando omitida. Se ambíguo, fora de escopo, ou se o "
                   "período pedido não couber na operação, use desconhecido e campos vazios."},
@@ -85,12 +120,17 @@ def interpretar_api(frase, chave):
             envelope = json.load(resposta)
         obj = json.loads(envelope["choices"][0]["message"]["content"])
         acao, periodo, categoria = obj["acao"], obj["periodo"], obj["categoria"]
-        if set(obj) != set(schema["required"]) or acao not in ACOES or categoria not in [""] + CATEGORIAS:
+        if set(obj) != set(schema["required"]) or acao not in ACOES or not isinstance(categoria, str):
             raise ValueError()
         if acao == "total":
-            if not re.fullmatch(r"\d{4}-\d{2}", periodo):
+            if not re.fullmatch(r"\d{4}-\d{2}(?:-\d{2})?", periodo):
                 raise ValueError()
-            date.fromisoformat(periodo + "-01")
+            date.fromisoformat(periodo + "-01" if len(periodo) == 7 else periodo)
+            if categoria and categoria not in CATEGORIAS:
+                filtro = normalizar(categoria).strip()
+                if not filtro or not re.search(r"(?<!\w)" + re.escape(filtro) + r"(?!\w)", normalizar(frase)):
+                    raise ValueError()
+                categoria = filtro
         elif acao == "semanas":
             date.fromisoformat(periodo)
         elif periodo or categoria:
