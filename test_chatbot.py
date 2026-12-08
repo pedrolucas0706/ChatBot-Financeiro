@@ -1,4 +1,4 @@
-"""Testes do chatbot. Execute com python -m unittest -v."""
+"""Testes do chatbot. """
 import csv
 import io
 import json

@@ -1,4 +1,3 @@
-"""Interface do chatbot financeiro. Execute com python main.py."""
 import argparse
 import csv
 from contextlib import closing
