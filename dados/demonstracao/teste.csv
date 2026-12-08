@@ -1,43 +1,43 @@
 ﻿frase;categoria;autor
-Reservei duas marmitas para o plantão;Alimentação;IA (lote de Pedro Lucas)
-Minha parte da pizza ficou em 18;Alimentação;IA (lote de Pedro Sérgio)
-A padaria da esquina cobrou oito pelos pães;Alimentação;IA (lote de Ariel)
-Separei dinheiro para verduras e legumes;Alimentação;IA (lote de Pedro Lucas)
-Na volta trouxe um açaí grande;Alimentação;IA (lote de Pedro Sérgio)
-A conta da cantina incluiu dois sucos;Alimentação;IA (lote de Ariel)
-Coloquei gasolina antes de pegar a estrada;Transporte;IA (lote de Pedro Lucas)
-Deixei doze reais no estacionamento do centro;Transporte;IA (lote de Pedro Sérgio)
-A travessia de balsa custou quinze;Transporte;IA (lote de Ariel)
-Voltei de ônibus depois do estágio;Transporte;IA (lote de Pedro Lucas)
-Rachei o Uber até a rodoviária;Transporte;IA (lote de Pedro Sérgio)
-Descontei a tarifa do VLT no cartão;Transporte;IA (lote de Ariel)
-Transferi minha parte do aluguel da república;Moradia;IA (lote de Pedro Lucas)
-Precisamos de um botijão novo no apartamento;Moradia;IA (lote de Pedro Sérgio)
-O encanador veio resolver a infiltração;Moradia;IA (lote de Ariel)
-Veio mais caro o condomínio deste mês;Moradia;IA (lote de Pedro Lucas)
-Comprei argamassa para o piso do banheiro;Moradia;IA (lote de Pedro Sérgio)
-O eletricista instalou duas luminárias;Moradia;IA (lote de Ariel)
-A gráfica encadernou minha apostila de revisão;Educação;IA (lote de Pedro Lucas)
-Fiz a matrícula para o segundo semestre;Educação;IA (lote de Pedro Sérgio)
-O professor de reforço cobrou por hora;Educação;IA (lote de Ariel)
-Reservei o livro de cálculo indicado na aula;Educação;IA (lote de Pedro Lucas)
-Paguei o simulado do vestibular;Educação;IA (lote de Pedro Sérgio)
-Levei uma resma para imprimir minha monografia;Educação;IA (lote de Ariel)
-O dentista cobrou pela restauração;Saúde;IA (lote de Pedro Lucas)
-Na farmácia peguei o antibiótico prescrito;Saúde;IA (lote de Pedro Sérgio)
-Reembolsei minha irmã pelo exame de sangue;Saúde;IA (lote de Ariel)
-Tive de comprar colírio no plantão;Saúde;IA (lote de Pedro Lucas)
-Minha sessão de fisioterapia foi na sexta;Saúde;IA (lote de Pedro Sérgio)
-Fui ao oftalmologista por causa da visão;Saúde;IA (lote de Ariel)
-A bilheteria do cinema aceitou meia-entrada;Lazer;IA (lote de Pedro Lucas)
-Separei dinheiro para a peça de teatro;Lazer;IA (lote de Pedro Sérgio)
-Fui com amigos ao boliche no sábado;Lazer;IA (lote de Ariel)
-O ingresso do show saiu pela metade;Lazer;IA (lote de Pedro Lucas)
-Alugamos pedalinhos na lagoa;Lazer;IA (lote de Pedro Sérgio)
-Assinei um mês de streaming para ver a série;Lazer;IA (lote de Ariel)
-O zíper da minha bolsa quebrou e comprei outra;Outros;IA (lote de Pedro Lucas)
-Reconheci a assinatura em cartório;Outros;IA (lote de Pedro Sérgio)
-Postei o pacote nos correios ontem cedo;Outros;IA (lote de Ariel)
-Dei um presente ao meu afilhado;Outros;IA (lote de Pedro Lucas)
-Comprei abotoaduras para o casamento;Outros;IA (lote de Pedro Sérgio)
-Troquei a carteira que perdi na rua;Outros;IA (lote de Ariel)
+Reservei duas marmitas para o plantão;Alimentação;Pedro Lucas
+Minha parte da pizza ficou em 18;Alimentação;Pedro Lucas
+A padaria da esquina cobrou oito pelos pães;Alimentação;Pedro Lucas
+Separei dinheiro para verduras e legumes;Alimentação;Pedro Lucas
+Na volta trouxe um açaí grande;Alimentação;Pedro Lucas
+A conta da cantina incluiu dois sucos;Alimentação;Pedro Lucas
+Coloquei gasolina antes de pegar a estrada;Transporte;Pedro Lucas
+Deixei doze reais no estacionamento do centro;Transporte;Pedro Lucas
+A travessia de balsa custou quinze;Transporte;Pedro Lucas
+Voltei de ônibus depois do estágio;Transporte;Pedro Lucas
+Rachei o Uber até a rodoviária;Transporte;Pedro Lucas
+Descontei a tarifa do VLT no cartão;Transporte;Pedro Lucas
+Transferi minha parte do aluguel da república;Moradia;Pedro Lucas
+Precisamos de um botijão novo no apartamento;Moradia;Pedro Lucas
+O encanador veio resolver a infiltração;Moradia;Pedro Sérgio
+Veio mais caro o condomínio deste mês;Moradia;Pedro Sérgio
+Comprei argamassa para o piso do banheiro;Moradia;Pedro Sérgio
+O eletricista instalou duas luminárias;Moradia;Pedro Sérgio
+A gráfica encadernou minha apostila de revisão;Educação;Pedro Sérgio
+Fiz a matrícula para o segundo semestre;Educação;Pedro Sérgio
+O professor de reforço cobrou por hora;Educação;Pedro Sérgio
+Reservei o livro de cálculo indicado na aula;Educação;Pedro Sérgio
+Paguei o simulado do vestibular;Educação;Pedro Sérgio
+Levei uma resma para imprimir minha monografia;Educação;Pedro Sérgio
+O dentista cobrou pela restauração;Saúde;Pedro Sérgio
+Na farmácia peguei o antibiótico prescrito;Saúde;Pedro Sérgio
+Reembolsei minha irmã pelo exame de sangue;Saúde;Pedro Sérgio
+Tive de comprar colírio no plantão;Saúde;Pedro Sérgio
+Minha sessão de fisioterapia foi na sexta;Saúde;Ariel
+Fui ao oftalmologista por causa da visão;Saúde;Ariel
+A bilheteria do cinema aceitou meia-entrada;Lazer;Ariel
+Separei dinheiro para a peça de teatro;Lazer;Ariel
+Fui com amigos ao boliche no sábado;Lazer;Ariel
+O ingresso do show saiu pela metade;Lazer;Ariel
+Alugamos pedalinhos na lagoa;Lazer;Ariel
+Assinei um mês de streaming para ver a série;Lazer;Ariel
+O zíper da minha bolsa quebrou e comprei outra;Outros;Ariel
+Reconheci a assinatura em cartório;Outros;Ariel
+Postei o pacote nos correios ontem cedo;Outros;Ariel
+Dei um presente ao meu afilhado;Outros;Ariel
+Comprei abotoaduras para o casamento;Outros;Ariel
+Troquei a carteira que perdi na rua;Outros;Ariel
